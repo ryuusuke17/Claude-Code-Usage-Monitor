@@ -68,14 +68,26 @@ fn native_architecture() -> Result<Architecture, String> {
     type IsWow64Process2Fn = unsafe extern "system" fn(HANDLE, *mut u16, *mut u16) -> BOOL;
 
     let kernel32_name: Vec<u16> = "kernel32.dll\0".encode_utf16().collect();
+    // SAFETY: `kernel32_name` is a NUL-terminated UTF-16 string that outlives
+    // the call, and kernel32.dll is always loaded, so the handle stays valid.
     let kernel32 = unsafe { GetModuleHandleW(PCWSTR::from_raw(kernel32_name.as_ptr())) }
         .map_err(|error| format!("unable to locate kernel32.dll: {error}"))?;
-    let function = unsafe { GetProcAddress(kernel32, PCSTR(b"IsWow64Process2\0".as_ptr())) }
+    let function_name = c"IsWow64Process2";
+    // SAFETY: `kernel32` is a valid module handle and `function_name` is a
+    // NUL-terminated C string literal with a 'static lifetime.
+    let function = unsafe { GetProcAddress(kernel32, PCSTR(function_name.as_ptr().cast())) }
         .ok_or_else(|| "IsWow64Process2 is unavailable".to_string())?;
-    let function: IsWow64Process2Fn = unsafe { std::mem::transmute(function) };
+    // SAFETY: The export named IsWow64Process2 has exactly the documented
+    // `IsWow64Process2Fn` signature, and both are `extern "system"` pointers.
+    let function = unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, IsWow64Process2Fn>(function)
+    };
 
     let mut process_machine = 0u16;
     let mut native_machine = 0u16;
+    // SAFETY: `function` is IsWow64Process2, the pseudo handle from
+    // GetCurrentProcess is always valid, and both out pointers refer to live
+    // `u16` locals.
     let success = unsafe {
         function(
             GetCurrentProcess(),
@@ -84,6 +96,7 @@ fn native_architecture() -> Result<Architecture, String> {
         )
     };
     if !success.as_bool() {
+        // SAFETY: GetLastError only reads this thread's last-error value.
         let error = unsafe { GetLastError() };
         return Err(format!(
             "IsWow64Process2 failed with Windows error {}",

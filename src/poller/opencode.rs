@@ -99,13 +99,26 @@ fn poll_dashboard(credentials: &DashboardCredentials) -> Result<UsageData, PollE
             credentials.source
         ));
     })?;
-
-    if usage.rolling.is_none() && usage.weekly.is_none() && usage.monthly.is_none() {
+    usage_data_from_dashboard(&usage).ok_or_else(|| {
         diagnose::log(format!(
             "OpenCode dashboard returned no usage windows from {}",
             credentials.source
         ));
-        return Err(PollError::RequestFailed);
+        PollError::RequestFailed
+    })
+}
+
+/// Parses a saved response body as a poll would, for the provider contract test
+/// in `poller::tests`.
+#[cfg(test)]
+pub(super) fn usage_from_fixture(body: &str) -> Option<UsageData> {
+    let status = serde_json::from_str::<Option<GoStatus>>(body).ok()?;
+    usage_data_from_dashboard(&usage_from_status(status).ok()?)
+}
+
+fn usage_data_from_dashboard(usage: &DashboardUsage) -> Option<UsageData> {
+    if usage.rolling.is_none() && usage.weekly.is_none() && usage.monthly.is_none() {
+        return None;
     }
 
     let session = usage
@@ -113,9 +126,9 @@ fn poll_dashboard(credentials: &DashboardCredentials) -> Result<UsageData, PollE
         .as_ref()
         .map(section_from_window)
         .unwrap_or_default();
-    let (weekly, weekly_label) = select_long_window(&usage);
+    let (weekly, weekly_label) = select_long_window(usage);
 
-    Ok(UsageData {
+    Some(UsageData {
         limits: Vec::new(),
         session,
         weekly,
@@ -197,9 +210,11 @@ fn fetch_go_status(
     }) {
         credentials.auth_cookie.clone()
     } else {
-        // Bare legacy auth values may contain '=' padding; that alone does
-        // not identify a complete Cookie header.
-        format!("auth={}", credentials.auth_cookie)
+        format!(
+            "{}={}",
+            bare_cookie_name(&credentials.auth_cookie),
+            credentials.auth_cookie
+        )
     };
 
     let mut response = match build_agent()?
@@ -212,7 +227,13 @@ fn fetch_go_status(
         .and_then(super::check_http_status)
     {
         Ok(response) => response,
-        Err(ureq::Error::StatusCode(401 | 403)) => return Err(PollError::AuthRequired),
+        Err(ureq::Error::StatusCode(status @ (401 | 403))) => {
+            diagnose::log(format!(
+                "OpenCode Go console returned {status} for cookie {}",
+                cookie_names(&cookie)
+            ));
+            return Err(PollError::AuthRequired);
+        }
         Err(error) => {
             diagnose::log_error("OpenCode Go status request failed", error);
             return Err(PollError::RequestFailed);
@@ -227,6 +248,27 @@ fn fetch_go_status(
             PollError::RequestFailed
         })?;
     usage_from_status(status)
+}
+
+/// Names the cookie for a value configured without one. Console sessions are
+/// `st_` tokens sent as `__Host-console_session`; other bare values are legacy
+/// `auth` cookies, which may contain '=' padding.
+fn bare_cookie_name(value: &str) -> &'static str {
+    if value.starts_with("st_") {
+        "__Host-console_session"
+    } else {
+        "auth"
+    }
+}
+
+/// The cookie names in a Cookie header, without their values, for diagnostics.
+fn cookie_names(cookie: &str) -> String {
+    cookie
+        .split(';')
+        .filter_map(|part| part.split_once('=').map(|(name, _)| name.trim()))
+        .filter(|name| !name.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn usage_from_status(status: Option<GoStatus>) -> Result<DashboardUsage, PollError> {
@@ -522,6 +564,11 @@ mod tests {
         for (cookie, expected) in [
             ("test-token", "auth=test-token"),
             ("test-token==", "auth=test-token=="),
+            (
+                "st_0123abcd-ef45-6789-abcd-ef0123456789",
+                "__Host-console_session=st_0123abcd-ef45-6789-abcd-ef0123456789",
+            ),
+            ("Fe26.2**sealed", "auth=Fe26.2**sealed"),
             ("auth=test-token; theme=dark", "auth=test-token; theme=dark"),
             (
                 "__Host-console_session=SessionToken==",
@@ -556,6 +603,15 @@ mod tests {
             assert!(request.contains("\r\nx-org-id: wrk_example\r\n"));
             assert!(request.contains("\r\naccept: application/json\r\n"));
         }
+    }
+
+    #[test]
+    fn auth_failure_diagnostics_name_cookies_without_values() {
+        assert_eq!(
+            cookie_names("auth=; __Host-console_session=st_secret; theme=dark"),
+            "auth, __Host-console_session, theme"
+        );
+        assert_eq!(cookie_names("auth=Fe26.2**sealed=="), "auth");
     }
 
     #[test]

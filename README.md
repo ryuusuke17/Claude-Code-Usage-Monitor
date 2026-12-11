@@ -3,7 +3,7 @@
 ![Windows](https://img.shields.io/badge/platform-Windows-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A lightweight, open-source Windows taskbar widget for monitoring Claude Code usage limits and reset times. It can also display usage for Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, and GitHub Copilot.
+A lightweight, open-source Windows taskbar widget for monitoring Claude Code usage limits and reset times. It can also display usage for Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, GitHub Copilot, and Mistral Vibe.
 
 See the [user guide](USER_GUIDE.md) for theme customisation and everyday settings,
 or the [changelog](CHANGELOG.md) for version history and notable changes.
@@ -14,7 +14,7 @@ or the [changelog](CHANGELOG.md) for version history and notable changes.
 
 - Displays current usage and time remaining until each limit resets
 - Counts usage up from zero or down from the full allowance, whichever you prefer
-- Supports Claude Code, Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, and GitHub Copilot
+- Supports Claude Code, Codex, Google Antigravity, OpenCode Go, Cursor, Grok Build, GitHub Copilot, and Mistral Vibe
 - Supports multiple accounts for Claude Code and Codex
 - Lives in the Windows taskbar with quick controls in the system tray
 - Supports multiple monitors and Windows startup
@@ -42,6 +42,11 @@ Alternatively, download the executable for your system from [GitHub Releases](ht
 WinGet continues to install the x64 package. Use the ARM64 release asset when you want a native ARM64 portable install.
 
 An existing x64 portable install on an ARM device first updates to the migration-aware x64 version. A later stable update then selects ARM64 automatically. To switch sooner, close the app, replace its executable with the ARM64 release asset, and keep the local executable's existing filename and location so shortcuts and startup settings continue to work.
+
+Chocolatey packaging is prepared for publication to the community repository;
+availability depends on its first submission being approved. See
+[Chocolatey installation and release notes](docs/chocolatey.md) for commands,
+upgrade behavior, and publication details.
 
 See [updater verification](docs/updater.md) for the portable updater's integrity checks and trust boundary.
 
@@ -76,6 +81,7 @@ In the default theme, left-click a provider tray icon to show or hide the widget
 | Cursor | Sign in to Cursor, then enable it in **Providers**. The local session is detected automatically. |
 | Grok Build | Run `grok login` in the Grok Build CLI, then enable Grok in **Providers**. The signed-in session is detected automatically. |
 | GitHub Copilot | Sign in with the Copilot CLI (`copilot`, then `/login`) or the GitHub CLI (`gh auth login`), then enable Copilot in **Providers**. The stored login is detected automatically. |
+| Mistral Vibe | Run `vibe` and sign in when it asks, then enable Mistral in **Providers**. The stored key is detected automatically. |
 
 For OpenCode Go, set `OPENCODE_GO_WORKSPACE_ID` and `OPENCODE_GO_AUTH_COOKIE`, or create `%APPDATA%\opencode-go\config.json`:
 
@@ -86,13 +92,15 @@ For OpenCode Go, set `OPENCODE_GO_WORKSPACE_ID` and `OPENCODE_GO_AUTH_COOKIE`, o
 }
 ```
 
-The workspace ID is part of the OpenCode Go console URL: `https://opencode.ai/console/<workspaceId>/go`. Copy the `__Host-console_session` cookie from an authenticated `opencode.ai` browser session, including its name as shown above. A full Cookie header containing `__Host-console_session` or the legacy `auth` cookie is also accepted unchanged; no empty `auth=;` prefix is needed. Bare legacy `auth` cookie values remain supported. These formats work for both `authCookie` and `OPENCODE_GO_AUTH_COOKIE`. Set `OPENCODE_GO_CONFIG_FILE` to use a different config path. The monitor reads usage from the console JSON API using this workspace ID and cookie.
+The workspace ID is part of the OpenCode Go console URL: `https://opencode.ai/console/<workspaceId>/go`. Copy the `__Host-console_session` cookie from an authenticated `opencode.ai` browser session, including its name as shown above. A full Cookie header containing `__Host-console_session` or the legacy `auth` cookie is also accepted unchanged; no empty `auth=;` prefix is needed. A bare `st_` session value without the cookie name is sent as `__Host-console_session`, and other bare values as the legacy `auth` cookie. If OpenCode Go still asks you to sign in, the `--diagnose` log names the cookies that were sent; an old sealed `Fe26.2**` value no longer works, so copy the current `__Host-console_session` cookie again. These formats work for both `authCookie` and `OPENCODE_GO_AUTH_COOKIE`. Set `OPENCODE_GO_CONFIG_FILE` to use a different config path. The monitor reads usage from the console JSON API using this workspace ID and cookie.
 
 For Cursor, `CURSOR_SESSION_TOKEN` can override the automatically detected local session.
 
 Grok Build usage comes from the session the CLI stores in `%USERPROFILE%\.grok\auth.json`, read through the same billing endpoint as the CLI's own `/usage` panel. Set `GROK_HOME` if the CLI keeps its home directory elsewhere. Only xAI sign-in entries are used; corporate identity-provider tokens and stored API keys are excluded. A bare `XAI_API_KEY` is not enough: the shared weekly allowance is only readable with a signed-in session. Grok reports one pool per billing period rather than a five-hour window, so the monitor shows it on the long-window row alongside the other providers, leaving the short-window row empty. On-demand spending replaces the pool on that row once any is used, as it already does for Claude Code and Codex.
 
 GitHub Copilot usage comes from `api.github.com/copilot_internal/user`, the endpoint Copilot's own editors and CLI read. The monitor uses the first GitHub login that endpoint accepts, in this order: the `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `GITHUB_TOKEN` environment variable, the Copilot CLI login, then the GitHub CLI login, both read from Windows Credential Manager. Copilot spends one premium-request pool per calendar month, so the monitor shows it on the long-window row and leaves the short-window row empty. Metered chat and completion allowances, as on Copilot Free, are available to themes through `copilot.limits.chat` and `copilot.limits.completions`.
+
+Mistral Vibe usage comes from `api.mistral.ai/v1/billing/budget`, the endpoint the Vibe CLI reads for its own usage display. The monitor uses the first key that endpoint accepts, in this order: the `MISTRAL_API_KEY` environment variable, the `.env` file Vibe writes in `%USERPROFILE%\.vibe` (or `VIBE_HOME`), then the key Vibe stores in Windows Credential Manager. The Vibe allowance is one pool per billing month, so the monitor shows it on the long-window row and leaves the short-window row empty. If the key's workspace role cannot read billing, Mistral refuses the request and the monitor shows that error; `--diagnose` logs which key was tried.
 
 ## Data and privacy
 

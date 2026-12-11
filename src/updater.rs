@@ -285,7 +285,12 @@ fn verify_pe_architecture(
         return Err("The update is not a valid Windows executable (missing MZ header).".into());
     }
 
-    let pe_offset = u32::from_le_bytes(dos_header[0x3c..0x40].try_into().unwrap()) as u64;
+    let pe_offset = u32::from_le_bytes([
+        dos_header[0x3c],
+        dos_header[0x3d],
+        dos_header[0x3e],
+        dos_header[0x3f],
+    ]) as u64;
     if pe_offset > download::MAX_DOWNLOAD_BYTES.saturating_sub(6) {
         return Err("The update executable has an invalid PE header offset.".into());
     }
@@ -298,7 +303,7 @@ fn verify_pe_architecture(
         return Err("The update is not a valid Windows executable (missing PE header).".into());
     }
 
-    let machine = u16::from_le_bytes(pe_header[4..6].try_into().unwrap());
+    let machine = u16::from_le_bytes([pe_header[4], pe_header[5]]);
     if machine != expected.machine() {
         return Err(format!(
             "The update executable has machine type 0x{machine:04x}; expected 0x{:04x}.",
